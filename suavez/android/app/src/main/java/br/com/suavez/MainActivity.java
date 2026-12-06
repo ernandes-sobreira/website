@@ -64,6 +64,11 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(-1, -2);
         tagLp.topMargin = dp(5);
         root.addView(tagline, tagLp);
+        Button extras = new Button(this);
+        extras.setText("Minha memória pessoal");
+        extras.setAllCaps(false);
+        root.addView(extras);
+        extras.setOnClickListener(v -> personal());
 
         root.addView(spacer(), new LinearLayout.LayoutParams(1, 0, 1));
 
@@ -137,6 +142,55 @@ public final class MainActivity extends Activity {
         showState();
     }
 
+    private android.content.SharedPreferences personalPrefs() {
+        return getSharedPreferences("personal_v2", MODE_PRIVATE);
+    }
+    private void personal() {
+        String[] tabs = {"Ciclo menstrual", "SESC", "Academia", "Outros lembretes", "Memória pessoal"};
+        new AlertDialog.Builder(this).setTitle("Minha memória pessoal").setItems(tabs, (d,i) -> {
+            if(i==0) cycle(); else if(i==4) memory(); else recurring(tabs[i]);
+        }).show();
+    }
+    private android.widget.EditText field(LinearLayout box, String hint, String value, boolean number) {
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setHint(hint); e.setText(value);
+        if(number) e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        box.addView(e); return e;
+    }
+    private LinearLayout formBox() {
+        LinearLayout b = new LinearLayout(this); b.setOrientation(1); b.setPadding(dp(20),dp(8),dp(20),dp(8)); return b;
+    }
+    private void cycle() {
+        LinearLayout b=formBox();
+        android.widget.EditText start=field(b,"Início AAAA-MM-DD",personalPrefs().getString("cycle_start",""),false);
+        android.widget.EditText end=field(b,"Fim AAAA-MM-DD",personalPrefs().getString("cycle_end",""),false);
+        android.widget.EditText length=field(b,"Duração habitual em dias",personalPrefs().getString("cycle_length","28"),true);
+        new AlertDialog.Builder(this).setTitle("Ciclo menstrual").setMessage("Registre somente com consentimento. Estimativas não servem como contracepção.").setView(b).setNegativeButton("Voltar",null).setPositiveButton("Salvar e calcular",(d,w)->{
+            try {
+                LocalDate a=LocalDate.parse(start.getText().toString()); int n=Integer.parseInt(length.getText().toString());
+                String e=end.getText().toString(); if(n<15||n>90||a.isAfter(LocalDate.now())||(!e.isEmpty()&&LocalDate.parse(e).isBefore(a))) throw new IllegalArgumentException();
+                LocalDate next=a.plusDays(n), ov=next.minusDays(14);
+                personalPrefs().edit().putString("cycle_start",a.toString()).putString("cycle_end",e).putString("cycle_length",String.valueOf(n)).apply();
+                new AlertDialog.Builder(this).setTitle("Estimativas").setMessage("Próxima menstruação: "+next+"\nJanela fértil estimada: "+ov.minusDays(5)+" a "+ov.plusDays(1)+"\nPode variar significativamente.").setPositiveButton("OK",null).show();
+            } catch(Exception ex){ invalid(); }
+        }).show();
+    }
+    private void invalid(){ android.widget.Toast.makeText(this,"Confira os dados informados.",android.widget.Toast.LENGTH_LONG).show(); }
+    private void recurring(String key) {
+        LinearLayout b=formBox();
+        android.widget.EditText date=field(b,"Próximo vencimento AAAA-MM-DD",personalPrefs().getString(key+"_date",""),false);
+        android.widget.EditText interval=field(b,"Intervalo em dias (0 = mensal)",personalPrefs().getString(key+"_interval","0"),true);
+        android.widget.EditText note=field(b,"Descrição / valor",personalPrefs().getString(key+"_note",""),false);
+        new AlertDialog.Builder(this).setTitle(key).setView(b).setNegativeButton("Voltar",null).setNeutralButton("Concluído hoje",(d,w)->{
+            try { int n=Integer.parseInt(interval.getText().toString()); if(n<0)throw new IllegalArgumentException(); LocalDate today=LocalDate.now(); LocalDate next=n==0?today.plusMonths(1):today.plusDays(n); personalPrefs().edit().putString(key+"_date",next.toString()).putString(key+"_interval",String.valueOf(n)).putString(key+"_note",note.getText().toString()).putString(key+"_last",today.toString()).apply(); }catch(Exception ex){invalid();}
+        }).setPositiveButton("Salvar",(d,w)->{
+            try { LocalDate a=LocalDate.parse(date.getText().toString()); int n=Integer.parseInt(interval.getText().toString()); if(n<0)throw new IllegalArgumentException(); personalPrefs().edit().putString(key+"_date",a.toString()).putString(key+"_interval",String.valueOf(n)).putString(key+"_note",note.getText().toString()).apply(); }catch(Exception ex){invalid();}
+        }).show();
+    }
+    private void memory(){
+        LinearLayout b=formBox(); android.widget.EditText e=field(b,"Marcas, modelos, anotações",personalPrefs().getString("notes",""),false); e.setMinLines(5);
+        new AlertDialog.Builder(this).setTitle("Memória pessoal").setView(b).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",(d,w)->personalPrefs().edit().putString("notes",e.getText().toString()).apply()).show();
+    }
     private View spacer() { return new View(this); }
 
     private TextView text(String value, int sp, int color, boolean bold) {
